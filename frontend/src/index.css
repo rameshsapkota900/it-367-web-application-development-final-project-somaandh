@@ -1,0 +1,104 @@
+@import 'tailwindcss';
+
+@theme {
+  /* Poppins across the whole system: sans, display, text and mono slots */
+  --font-sans: 'Poppins', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Poppins', ui-sans-serif, system-ui, sans-serif;
+
+  /* Blue AIU brand accents; amber = holidays and warnings */
+  --font-display: 'Poppins', ui-sans-serif, system-ui, sans-serif;
+  --font-text: 'Poppins', ui-sans-serif, system-ui, sans-serif;
+
+  --color-paper: #ffffff;
+  --color-mist: #f3f4f6;
+  --color-rule: #e2e5ea;
+  --color-ink: #22262d;
+  --color-ink-soft: #5d6470;
+  --color-rinse: #17365f;
+  --color-rinse-deep: #102744;
+  --color-rinse-wash: #e8eef5;
+  --color-signal: #b5650d;
+  --color-signal-wash: #fbeedd;
+  --color-danger: #b42318;
+  --color-danger-wash: #fdecea;
+  --color-info: #2b5c8a;
+  --color-info-wash: #e6eef7;
+}
+
+@layer base {
+  html {
+    min-height: 100%;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply min-h-screen bg-mist text-ink antialiased;
+    font-family: var(--font-text);
+  }
+
+  ::selection {
+    @apply bg-rinse text-white;
+  }
+}
+
+/* Printing a machine's QR code: only the print area appears on paper */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible;
+  }
+  .print-area {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* Landing page: the hero text rises in once on load (nothing else on the page moves) */
+@media (prefers-reduced-motion: no-preference) {
+  .hero-in > * {
+    animation: hero-in 800ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .hero-in > *:nth-child(2) { animation-delay: 80ms; }
+  .hero-in > *:nth-child(3) { animation-delay: 160ms; }
+  .hero-in > *:nth-child(4) { animation-delay: 240ms; }
+  .hero-in > *:nth-child(5) { animation-delay: 320ms; }
+}
+
+@keyframes hero-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* A new-notification pop-up slides in from the right once (and not at all with reduced motion) */
+@media (prefers-reduced-motion: no-preference) {
+  .toast-in {
+    animation: toast-in 280ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

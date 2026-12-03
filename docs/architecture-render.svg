@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="520" viewBox="0 0 1200 520" role="img" aria-labelledby="title description">
+  <title id="title">AIU Laundry Management System deployment architecture</title>
+  <desc id="description">React frontend and Dockerized Laravel API hosted on Render, connected over HTTPS. The API connects to Aiven PostgreSQL using TLS.</desc>
+  <rect width="1200" height="520" fill="#f8fafc"/>
+  <text x="600" y="52" text-anchor="middle" font-family="Arial, sans-serif" font-size="28" font-weight="700" fill="#172033">AIU Laundry Management System</text>
+  <text x="600" y="82" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" fill="#526078">Render application hosting with Aiven PostgreSQL</text>
+
+  <rect x="45" y="130" width="330" height="275" rx="12" fill="#ffffff" stroke="#38bdf8" stroke-width="2"/>
+  <rect x="45" y="130" width="330" height="48" rx="12" fill="#0284c7"/>
+  <text x="210" y="161" text-anchor="middle" font-family="Arial, sans-serif" font-size="17" font-weight="700" fill="#ffffff">RENDER STATIC SITE</text>
+  <text x="75" y="220" font-family="Arial, sans-serif" font-size="18" font-weight="700" fill="#172033">React 19 + Vite</text>
+  <text x="75" y="255" font-family="Arial, sans-serif" font-size="15" fill="#35445c">• Built from frontend/</text>
+  <text x="75" y="284" font-family="Arial, sans-serif" font-size="15" fill="#35445c">• Static production assets</text>
+  <text x="75" y="313" font-family="Arial, sans-serif" font-size="15" fill="#35445c">• VITE_API_BASE_URL</text>
+  <text x="75" y="365" font-family="Arial, sans-serif" font-size="14" fill="#0284c7">HTTPS · SPA rewrite to /index.html</text>
+
+  <rect x="435" y="130" width="330" height="275" rx="12" fill="#ffffff" stroke="#818cf8" stroke-width="2"/>
+  <rect x="435" y="130" width="330" height="48" rx="12" fill="#4f46e5"/>
+  <text x="600" y="161" text-anchor="middle" font-family="Arial, sans-serif" font-size="17" font-weight="700" fill="#ffffff">RENDER DOCKER WEB SERVICE</text>
+  <text x="465" y="220" font-family="Arial, sans-serif" font-size="18" font-weight="700" fill="#172033">Laravel 12 API</text>
+  <text x="465" y="255" font-family="Arial, sans-serif" font-size="15" fill="#35445c">• PHP 8.4 + Apache</text>
+  <text x="465" y="284" font-family="Arial, sans-serif" font-size="15" fill="#35445c">• Dockerfile · port 10000</text>
+  <text x="465" y="313" font-family="Arial, sans-serif" font-size="15" fill="#35445c">• Migrations + admin seeder</text>
+  <text x="465" y="365" font-family="Arial, sans-serif" font-size="14" fill="#4f46e5">HTTPS · /up health check · Sanctum</text>
+
+  <rect x="825" y="130" width="330" height="275" rx="12" fill="#ffffff" stroke="#34d399" stroke-width="2"/>
+  <rect x="825" y="130" width="330" height="48" rx="12" fill="#059669"/>
+  <text x="990" y="161" text-anchor="middle" font-family="Arial, sans-serif" font-size="17" font-weight="700" fill="#ffffff">AIVEN POSTGRESQL</text>
+  <text x="855" y="220" font-family="Arial, sans-serif" font-size="18" font-weight="700" fill="#172033">Managed database</text>
+  <text x="855" y="255" font-family="Arial, sans-serif" font-size="15" fill="#35445c">• PostgreSQL</text>
+  <text x="855" y="284" font-family="Arial, sans-serif" font-size="15" fill="#35445c">• DB_URL in Render secrets</text>
+  <text x="855" y="313" font-family="Arial, sans-serif" font-size="15" fill="#35445c">• sslmode=require</text>
+  <text x="855" y="365" font-family="Arial, sans-serif" font-size="14" fill="#059669">TLS-encrypted database connection</text>
+
+  <line x1="380" y1="265" x2="426" y2="265" stroke="#334155" stroke-width="3"/>
+  <polygon points="426,258 439,265 426,272" fill="#334155"/>
+  <text x="405" y="245" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" fill="#334155">HTTPS / JSON</text>
+  <line x1="770" y1="265" x2="816" y2="265" stroke="#334155" stroke-width="3"/>
+  <polygon points="816,258 829,265 816,272" fill="#334155"/>
+  <text x="795" y="245" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" fill="#334155">TLS / SQL</text>
+
+  <rect x="45" y="435" width="1110" height="48" rx="8" fill="#e2e8f0"/>
+  <text x="600" y="465" text-anchor="middle" font-family="Arial, sans-serif" font-size="15" font-weight="600" fill="#263449">Secrets stay in Render environment settings · CORS restricted to the frontend · APP_DEBUG=false</text>
+</svg>

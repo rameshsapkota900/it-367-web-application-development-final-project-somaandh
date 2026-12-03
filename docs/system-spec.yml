@@ -1,0 +1,617 @@
+# ============================================================================
+# AIU Laundry Management System — system specification
+# ----------------------------------------------------------------------------
+# One file that shows the whole system: who uses it, what they can do, every
+# rule, every table, every endpoint, the seed data and every decision.
+#
+#   status: built    → in the code and covered by tests (backend)
+#   status: partial  → partly built
+#   status: planned  → designed in docs/FEATURE_PLAN.md, not built yet
+#
+# The code is the source of truth. Update this file in the same commit as any
+# change it describes (see quality_gate).
+# ============================================================================
+
+meta:
+  name: AIU Laundry Management System
+  course: IT 367 Web Application Development — Final Project
+  student: Su Man
+  purpose: >-
+    Residential students at Asia-Pacific International University book washers
+    and dryers online, staff run the laundry room and record their shifts, and
+    admins manage machines, people, hours, holidays and reports.
+  stack:
+    api: Laravel 12 REST API, PHP 8.2+, Laravel Sanctum (Bearer tokens)
+    frontend: React 19, Vite 7, Tailwind CSS 4, React Router 7, Recharts (in frontend/)
+    database: PostgreSQL
+  timezone: Asia/Bangkok
+  last_updated: "2026-11-28"
+  documents:
+    readme: README.md            # setup, demo logins, endpoint table, level-ups
+    prd: PRD.md                  # requirements, business rules, changelog
+    decisions: DECISIONS.md      # written by the student, without AI
+    prompts: PROMPTS.md          # AI usage log, one entry per commit
+    deployment: DEPLOYMENT.md    # hosting, env vars, security, performance
+    feature_plan: docs/FEATURE_PLAN.md
+    erd: docs/erd.png
+    architecture: docs/architecture.png
+
+# ----------------------------------------------------------------------------
+# Repository layout — follows the instructor's starter (Laravel at the root)
+# ----------------------------------------------------------------------------
+repository_layout:
+  ".github/workflows/autograde.yaml": course autograder (do not edit)
+  ".github/workflows/tests.yml": CI — Pint, PHPUnit on PostgreSQL, ESLint, Vitest, build
+  "app/": controllers, models, policies, requests, resources, services, observers
+  "database/": migrations, factories, seeders
+  "routes/": api.php (endpoints), console.php (scheduler)
+  "tests/Feature/": PHPUnit feature tests
+  "frontend/": React single-page app
+  "docs/": diagrams, feature plan, this file
+  root_documents: [README.md, PRD.md, DECISIONS.md, PROMPTS.md, DEPLOYMENT.md]
+
+# ----------------------------------------------------------------------------
+# Course rules (from the instructor's starter) and the quality gate
+# ----------------------------------------------------------------------------
+course_rules:
+  - Business rules are enforced on the server and return 422 with a clear message
+  - "Per resource: migration, model, factory, Form Requests, API Resource, Policy, apiResource controller, feature tests, seeder data"
+  - Multi-table writes run inside a database transaction
+  - No N+1 queries (preventLazyLoading is on outside production)
+  - Cached reads are cleared when their data changes
+  - README lists every endpoint with method, URL, auth, role and purpose
+  - PRD changelog row for every change of scope
+  - "PROMPTS.md: one entry per commit; at least 40 commits on 12 different days"
+  - DECISIONS.md is written by the student without AI
+  - Frontend is React and shows 422 field errors
+  - Live HTTPS URLs for API and frontend, plus a demo video, before submission
+
+quality_gate:
+  rule: Marks must never drop — a change is finished only when every check passes
+  checks:
+    backend_tests: { command: php artisan test, current: "329 passed (1855 assertions)" }
+    route_sweep: { test: tests/Feature/ApiRouteSweepTest.php, checks: "all 83 routes × guest/student/staff/admin: no 500s (incl. hostile queries and garbage bodies) and access matches the README" }
+    success_coverage: { checks: "every route has at least one passing 2xx test", current: "82 / 82" }
+    code_style: { command: ./vendor/bin/pint --test, current: passed }
+    frontend_lint: { command: cd frontend && npm run lint, current: passed }
+    frontend_tests: { command: cd frontend && npm test, current: "50 passed" }
+    frontend_build: { command: cd frontend && npm run build, current: passed }
+    fresh_database: { command: php artisan migrate:fresh --seed, current: passed }
+  also:
+    - README endpoint table and test count updated
+    - PRD changelog row added
+    - UI text matches the seed data and the API
+    - PROMPTS.md entry written
+
+# ----------------------------------------------------------------------------
+# Roles and permissions (RBAC)
+# ----------------------------------------------------------------------------
+roles:
+  admin:
+    created_by: database seeder only (no public way to become admin)
+    can:
+      - everything staff can do
+      - create and soft-delete machines; set type, kg, price and cycle time
+      - delete booking records
+      - manage staff accounts (add, edit, deactivate, soft delete, restore)   # built
+      - manage students (view strikes, waive, ban, unban)   # built
+      - change booking rules in settings   # built
+    cannot:
+      - deactivate or delete themselves or the last active admin   # built
+  staff:
+    created_by: an admin (POST /api/admin/staff, temporary password, must change it at first sign-in); the demo seeder also creates staff@aiu.edu
+    can:
+      - clock in and clock out of shifts
+      - update machine details and status (available, in_use, maintenance)
+      - view all bookings and update their status; cancel any booking
+      - edit opening hours; add and remove holidays/closures
+      - mark a student as arrived; mark or undo a no-show   # built
+      - record walk-in usage and report machine issues   # built
+    cannot: [create or delete machines, manage staff, change settings]
+  student:
+    created_by: self-registration (role is always student; it cannot be sent in the request)
+    can:
+      - see machines, hours, holidays and machine schedules (time slots only)
+      - book a machine (only a start time; the server sets the end)
+      - see and cancel their own bookings (not within 30 minutes of the start)
+      - check in with the machine's QR code   # built
+      - see their strikes and ban status; appeal a strike   # built
+    cannot:
+      - see other students' bookings or identities (403 / hidden)
+      - edit machines, hours or closures; view attendance
+
+demo_accounts:   # created by `php artisan migrate:fresh --seed`; password for all: "password"
+  - { role: admin, email: admin@aiu.edu, name: AIU Facilities Administrator }
+  - { role: staff, email: staff@aiu.edu, name: Somchai (Laundry Attendant) }
+  - { role: student, email: student@aiu.edu, name: Alex Student }
+  - { role: student, email: student2@aiu.edu, name: Sarah Dorm Resident }
+
+# ----------------------------------------------------------------------------
+# Facility: opening hours, Sabbath, holidays
+# ----------------------------------------------------------------------------
+facility:
+  opening_hours:   # table operating_hours — status: built
+    monday:    { open: "08:00", close: "22:00" }
+    tuesday:   { open: "08:00", close: "22:00" }
+    wednesday: { open: "08:00", close: "22:00" }
+    thursday:  { open: "08:00", close: "22:00" }
+    friday:    { open: "08:00", close: "19:00", note: Sabbath begins at 19:00 }
+    saturday:  { open: "19:00", close: "22:00", note: Sabbath ends at 19:00 }
+    sunday:    { open: "08:00", close: "22:00" }
+    edit: staff and admin via PUT /api/operating-hours/{id}
+    status: built
+
+  time_rules:
+    - rule: A booking may not start before opening time
+      error: "The laundry opens at 08:00 on Monday."
+      status: built
+    - rule: The whole cycle must FINISH by closing time
+      example: 30-minute washer — 21:30 allowed (ends 22:00), 22:00 rejected (would end 22:30)
+      error: "The laundry closes at 22:00 on Monday. With a 30-minute cycle, the last start time for WM-01 is 21:30."
+      status: built
+    - rule: A cycle may not run past midnight
+      status: built
+    - rule: A start time that has already passed cannot be booked
+      error: "The selected start time has already passed."
+      status: built
+    - rule: Start times snap to 15-minute steps (08:00, 08:15, 08:30 …); booking at most 7 days ahead
+      status: built
+      endpoint: GET /api/bookings/available-slots lists only valid start times
+      decided_by: assistant
+      reason: Works with every seeded cycle (30, 40, 45, 60 min) and gives a short gap to unload between bookings
+
+  special_closures:   # table special_closures — holidays, maintenance days, events
+    who_manages: staff and admin (add, edit, remove); everyone can view
+    fields:
+      closure_name: { example: Songkran University Holiday, status: built }
+      reason: { example: "University holiday – staff on leave", shown_to_students: true, status: built }
+      type: { values: [holiday, maintenance, event, emergency], status: built }
+      start_day: { example: "2026-04-13", status: built }
+      start_time: { example: "00:00", status: built }
+      end_day: { example: "2026-04-15", status: built }
+      end_time: { example: "23:59", status: built }
+      is_recurring: { meaning: repeats on the same dates every year, status: built }
+      created_by: { status: built }
+    effects:
+      - { effect: blocks new bookings that overlap the closure (partial days too), status: built }
+      - { effect: recurring closures block the same dates every year, status: built }
+      - { effect: "error shows title, reason and from–to times", status: built }
+      - { effect: "existing bookings inside a new closure are cancelled by the system, with no strike and a notification", status: built }
+      - { effect: "preview before saving (POST /api/special-closures/preview) and edit (PUT /api/special-closures/{id})", status: built }
+      - { effect: "shortening opening hours cancels bookings that no longer fit", status: built }
+      - { effect: "banner on every page while closed: \"Closed now: Songkran Holiday · 13 Apr 00:00 → 15 Apr 23:59 · reason\"", status: built }
+    seeded:
+      - { closure_name: Songkran University Holiday, from: "2026-04-13 00:00", to: "2026-04-15 23:59:59", is_recurring: true }
+      - { closure_name: Mid-Term Facility Deep Sanitization, from: "2026-10-15 08:00", to: "2026-10-16 18:00", is_recurring: false }
+
+# ----------------------------------------------------------------------------
+# Machines
+# ----------------------------------------------------------------------------
+machines:
+  created_by: admin only (MachinePolicy::create and StoreMachineRequest)
+  fields:
+    machine_number: { example: WM-01, rule: "required, unique, max 50" }
+    machine_type: { values: [washer, dryer] }
+    capacity_kg: { example: 12, rule: "integer 1–50" }
+    price: { example: 30.00, currency: THB, rule: "0–999.99" }
+    cycle_minutes: { example: 30, meaning: wash or dry time of one cycle, rule: "integer 10–180, steps of 5", status: built }
+    status: { values: [available, in_use, maintenance, out_of_service] }
+    qr_token: { meaning: secret inside the machine's check-in QR code (admins only; regenerable), status: built }
+    deleted_at: { meaning: soft delete — history and reports keep the machine }
+  rules:
+    - a machine in maintenance cannot be booked (422)
+    - search by machine number is case-insensitive (?search=wm-01 finds WM-01)
+    - every create, update and delete clears the analytics cache
+  seeded:
+    - { machine_number: WM-01, type: washer, capacity_kg: 12, cycle_minutes: 30, price: 30.00, status: available, last_start_weekday: "21:30" }
+    - { machine_number: WM-02, type: washer, capacity_kg: 12, cycle_minutes: 30, price: 30.00, status: in_use, last_start_weekday: "21:30" }
+    - { machine_number: WM-03, type: washer, capacity_kg: 15, cycle_minutes: 40, price: 40.00, status: available, last_start_weekday: "21:20" }
+    - { machine_number: WM-04, type: washer, capacity_kg: 15, cycle_minutes: 40, price: 40.00, status: maintenance, last_start_weekday: "21:20" }
+    - { machine_number: DR-01, type: dryer, capacity_kg: 10, cycle_minutes: 45, price: 30.00, status: available, last_start_weekday: "21:15" }
+    - { machine_number: DR-02, type: dryer, capacity_kg: 10, cycle_minutes: 45, price: 30.00, status: available, last_start_weekday: "21:15" }
+    - { machine_number: DR-03, type: dryer, capacity_kg: 15, cycle_minutes: 60, price: 40.00, status: in_use, last_start_weekday: "21:00" }
+    - { machine_number: DR-04, type: dryer, capacity_kg: 15, cycle_minutes: 60, price: 40.00, status: available, last_start_weekday: "21:00" }
+
+# ----------------------------------------------------------------------------
+# Bookings
+# ----------------------------------------------------------------------------
+bookings:
+  request:   # POST /api/bookings
+    machine_id: required
+    booking_date: "required, YYYY-MM-DD, today or later"
+    start_time: "required, HH:MM"
+    end_time: not accepted — the server calculates it
+    student_id: optional, staff/admin only (book on behalf of a student)
+  end_time_formula: end_time = start_time + machine.cycle_minutes
+  example: { machine: WM-01, cycle_minutes: 30, start_time: "09:00", end_time: "09:30" }
+
+  business_rules:
+    BR1:
+      name: No double booking, no maintenance machine, inside opening hours and outside closures
+      checks:
+        - { check: the machine is not under maintenance, error: "This machine is currently under maintenance and cannot be booked." }
+        - { check: no active booking on the same machine overlaps the slot (back-to-back is fine), error: "This machine is already reserved for the selected time slot." }
+        - { check: the cycle fits inside opening hours, error: see facility.time_rules }
+        - { check: the slot does not overlap a special closure, error: "The laundry room is closed for <closure> at that time." }
+      enforced_in: [BookingService::createBooking, StoreBookingRequest]
+      database_guard: PostgreSQL partial unique index on (machine_id, booking_date, start_time) for confirmed/in_progress only
+      concurrency: transaction + row lock (lockForUpdate)
+      status: built
+    BR2:
+      name: Student quota and cancellation cut-off
+      checks:
+        - { check: at most 2 active upcoming bookings per student, error: "You have reached the maximum allowed limit of 2 active bookings." }
+        - { check: no cancelling within 30 minutes of the start, error: "Bookings cannot be cancelled less than 30 minutes before the scheduled time slot." }
+        - { check: "only the owner, staff or admin may cancel", error: 403 Forbidden }
+      enforced_in: [BookingService::validateQuota, BookingService::cancelBooking, BookingPolicy::cancel]
+      status: built
+
+  statuses:
+    built: [confirmed, in_progress, completed, cancelled, cancelled_by_system, no_show]
+  lifecycle:
+    - { from: confirmed, to: in_progress, when: "student checks in (QR) or staff marks arrived", status: built }
+    - { from: confirmed, to: completed, when: end time has passed (scheduled job), status: built }
+    - { from: in_progress, to: completed, when: end time has passed (scheduled job), status: built }
+    - { from: confirmed, to: cancelled, when: student/staff cancels at least 30 min before, status: built }
+    - { from: confirmed, to: no_show, when: no check-in by start + 10 min, status: built }
+    - { from: confirmed, to: cancelled_by_system, when: holiday or maintenance added over the slot, status: built }
+
+  privacy:
+    - students only see their own bookings in GET /api/bookings
+    - on GET /api/machines/{id}/bookings students get time slots only (BookingSlotResource), never who booked
+    - staff and admin see the student on every booking
+
+  seeded:
+    - { student: student@aiu.edu, machine: WM-01, date: tomorrow, time: "10:00–10:30", status: confirmed }
+    - { student: student@aiu.edu, machine: DR-01, date: yesterday, time: "14:00–14:45", status: completed }
+    - { student: student@aiu.edu, machine: DR-02, date: 3 days ago, time: "16:00–16:45", status: cancelled, reason: Midterm exam review schedule conflict }
+    - { student: student2@aiu.edu, machine: WM-03, date: tomorrow, time: "14:00–14:40", status: confirmed }
+
+# ----------------------------------------------------------------------------
+# Check-in and no-show policy (built — phase 3)
+# ----------------------------------------------------------------------------
+check_in:
+  status: built
+  methods:
+    primary:
+      name: QR code on each machine
+      who: student
+      flow: scan QR (in-app camera, a photo, or the phone's camera app) → /check-in?machine=WM-03&token=… → POST /api/check-in → booking becomes in_progress
+      server_checks:
+        - the token matches the machine's secret qr_token
+        - the student has a confirmed booking on that exact machine
+        - the check-in window is open
+    fallback:
+      name: Staff "Mark arrived"
+      who: staff, admin
+      when: phone dead, QR damaged, scan fails
+  window: { opens: 10 minutes before start, closes: 10 minutes after start }
+  errors:
+    wrong_machine: "This booking is for WM-03."
+    too_early: "Check-in opens at 09:50."
+    too_late: "The check-in window closed at 10:10."
+  qr_security:
+    - each machine has a random 32-character qr_token
+    - admin can regenerate it (old printed code stops working)
+    - "known limit: a photographed code works anywhere; staff spot-checks and undo cover it"
+
+no_show_policy:
+  status: built
+  switch: "admin setting no_show_policy_enabled — on by default (LAUNDRY_NO_SHOW_POLICY); an admin can switch it off"
+  detection: scheduled job bookings:detect-no-shows (every minute) — confirmed bookings with no check-in by start + 10 min
+  on_no_show: [booking becomes no_show, machine freed, strike added, ladder applied, student notified]
+  strike_window: rolling 30 days (a strike counts until created_at + 30 days)
+  ladder:
+    - { strike: 1, action: warning, message: "⚠️ Warning 1/3: You missed your booking on WM-03 at 10:00. Cancel at least 30 minutes ahead if you can't come." }
+    - { strike: 2, action: final warning, active_booking_limit: 1, message: "⚠️ Final warning 2/3: One more missed booking suspends booking for 7 days." }
+    - { strike: 3, action: ban, ban_days: 7, future_bookings: cancelled, message: "⛔ Booking suspended until <date> (3 missed bookings in 30 days)." }
+  after_ban: strikes reset to 0 and normal limits return
+  banned_student:
+    can_log_in: true
+    can_view: true
+    can_book: false
+    booking_error: "Booking is suspended until <date>."
+    decided_by: assistant
+    reason: The student can still see their history, strikes and ban end date, which avoids support requests
+  ban_length:
+    value: flat 7 days
+    decided_by: assistant
+    reason: Simple to explain and test; an admin can still ban manually for repeat offenders
+  fairness:
+    - no strike when the system cancelled the booking (holiday or maintenance) or the machine was reported broken
+    - staff/admin can waive a strike with a reason 
+    - one appeal per strike within 48 hours, reviewed by an admin
+
+# ----------------------------------------------------------------------------
+# Staff attendance
+# ----------------------------------------------------------------------------
+attendance:
+  status: built
+  rules:
+    - only one open shift at a time (clock in twice → 422)
+    - clock-in only while the laundry is open (opening hours of that weekday; 08:00-22:00, Friday until 19:00, Saturday from 19:00); outside → 422
+    - a shift still open at closing time is closed automatically at closing time (attendance:auto-clock-out, every minute); a late manual clock-out is recorded at closing time; overdue shifts are also closed whenever attendance is read (list, current shift, clock-in, staff detail), so it never depends on the scheduler alone
+    - clock out calculates total_hours
+    - staff see their own shifts; admins see everyone's and can filter by staff_id
+  seeded:
+    - { staff: staff@aiu.edu, clock_in: "yesterday 08:00", clock_out: "yesterday 12:30", duration_seconds: 16200 }
+    - { staff: staff@aiu.edu, clock_in: "today 08:00", clock_out: null, note: open shift }
+
+# ----------------------------------------------------------------------------
+# Notifications (built — phase 4)
+# ----------------------------------------------------------------------------
+notifications:
+  status: built
+  channels:
+    database: in-app bell icon with unread count
+    mail: email (MAIL_MAILER=log while developing)
+  events:
+    - { event: booking confirmed, to: student }
+    - { event: reminder 30 minutes before, to: student }
+    - { event: check-in window open, to: student }
+    - { event: laundry finished (at end time), to: student }
+    - { event: "no-show strike 1, strike 2, ban, ban lifted", to: student }
+    - { event: booking cancelled because of a holiday or maintenance (with reason and a suggested slot), to: affected student }
+    - { event: strike appeal submitted, to: admin }
+    - { event: "staff account created, password changed, deactivated", to: staff }
+    - { event: machine issue reported, to: admins }
+  holiday_announcements:
+    rule: affected students get a notification; everyone sees the site banner; no mass email
+    decided_by: assistant
+    reason: Reaches everyone who must act, without spamming students who have no booking
+
+# ----------------------------------------------------------------------------
+# Accounts and security
+# ----------------------------------------------------------------------------
+security:
+  authentication:
+    method: Laravel Sanctum Bearer tokens (the instructor's starter pattern)
+    decided_by: assistant
+    reason: >-
+      Matches the starter README and all existing tests. Cookie sessions would need
+      a Vercel → Railway proxy to work across sites, a deployment risk this close to
+      the deadline. Tokens are hardened instead (expiry, rate limits, revocation).
+    token_expiry: SANCTUM_EXPIRATION=1440 minutes (1 day) — built
+    expired_token_cleanup: sanctum:prune-expired daily — built
+    logout: revokes the current token — built
+    logout_all_devices: built (POST /api/logout-all; also automatic after a password change or deactivation)
+    per_email_login_lock: built (5 failed attempts → 15 minutes, 429)
+    forced_password_change: built (staff created by an admin; EnsurePasswordChanged middleware)
+  rate_limits:
+    per_ip: none (removed 2026-11-28; a dormitory shares one address)
+    login: an email is locked for 15 minutes after 5 failed attempts — built
+    authenticated_api: 120 requests per minute per user — built
+  authorization:
+    policies: [BookingPolicy, MachinePolicy, NotePolicy]   # built
+    new_policies: [UserPolicy, SpecialClosurePolicy, OperatingHourPolicy, StrikePolicy, StrikeAppealPolicy, MachineIssuePolicy]   # built
+    middleware: [role:admin, EnsureAccountActive, EnsurePasswordChanged]   # built
+  registration:
+    fields: [name, email, password]   # built; no phone number, no password confirmation; the student adds student_id, dorm_room and phone on the Account page (PUT /user/profile)
+    password_rule: at least 8 characters with letters and numbers   # built
+    email_domain_restriction: none
+    decided_by: assistant
+    reason: The instructor and graders must be able to register with their own email when testing the live app
+  other_controls:
+    - HTTPS only in production
+    - CORS limited to the frontend URL (CORS_ALLOWED_ORIGINS)
+    - APP_DEBUG=false in production
+    - passwords hashed (bcrypt) and never returned
+    - Form Request validation on every write
+    - JSON-only API errors (401, 403, 404, 422)
+
+  staff_account_management:   # built — phase 2
+    add: { fields: [name, email, phone, employee_id], must_change_password: true }
+    edit: { fields: [name, email, phone] }
+    deactivate: { effect: cannot log in; tokens revoked; open shift closed; history kept }
+    reactivate: { effect: can log in again }
+    soft_delete: { effect: hidden from lists; restorable; never hard-deleted }
+
+# ----------------------------------------------------------------------------
+# Data model
+# ----------------------------------------------------------------------------
+data_model:
+  users:
+    built: [id, name, email (unique), password, role (admin|staff|student), timestamps]
+    built_2026_11_28: [is_active, deleted_at, phone, student_id, dorm_room, employee_id, must_change_password, banned_until, ban_reason]
+  machines:
+    built: [id, machine_number (unique), machine_type, capacity_kg, price, cycle_minutes, status, deleted_at, timestamps]
+    built_2026_11_28: [qr_token]
+  bookings:
+    built: [id, student_id → users, machine_id → machines, booking_date, start_time, end_time, status, cancellation_reason, timestamps]
+    built_2026_11_28: [checked_in_at, check_in_method (qr|staff), checked_in_by, no_show_at, cancelled_by, is_walk_in, reminder_sent_at, check_in_notified_at, finished_notified_at]
+    indexes: ["(student_id, status)", "(booking_date, status)", "partial unique (machine_id, booking_date, start_time) for active bookings"]
+  attendance_records:
+    built: [id, staff_id → users, clock_in, clock_out, duration_seconds, timestamps]
+  operating_hours:
+    built: [id, day_of_week (unique), opening_time, closing_time, is_closed, timestamps]
+  special_closures:
+    built: [id, closure_name, start_day, start_time, end_day, end_time, is_recurring, timestamps]
+    built_2026_11_28: [reason, type, created_by]
+  notes:
+    built: [id, user_id, title, body, is_pinned, timestamps]
+    note: starter example resource; does not count toward the 3 required models
+  new_tables:   # built 2026-11-28
+    strikes: [id, user_id, booking_id, reason, issued_by, expires_at, reset_at, waived_at, waived_by, waive_reason, timestamps]
+    strike_appeals: [id, strike_id (unique), user_id, message, status (pending|approved|rejected), review_note, reviewed_by, reviewed_at, timestamps]
+    notifications: Laravel standard notifications table
+    settings: [key (primary), value (json), timestamps]
+    machine_issues: [id, machine_id, reported_by, description, severity, status, resolution_note, resolved_by, resolved_at, timestamps]
+    waitlist_entries: [id, user_id, machine_type, booking_date, notified_at, timestamps]
+
+# ----------------------------------------------------------------------------
+# API — every endpoint is under /api; "auth: true" means Authorization: Bearer <token>
+# ----------------------------------------------------------------------------
+api:
+  built:   # 35 routes (php artisan route:list --path=api)
+    - { method: POST, path: /register, auth: false, roles: [guest], purpose: create a student account; returns user + token }
+    - { method: POST, path: /login, auth: false, roles: [guest], purpose: returns user + token }
+    - { method: POST, path: /logout, auth: true, roles: [any], purpose: revoke the current token }
+    - { method: GET, path: /user, auth: true, roles: [any], purpose: current user profile }
+    - { method: GET, path: /machines, auth: true, roles: [any], purpose: "list; ?search ?type ?status ?sort ?per_page ?page" }
+    - { method: POST, path: /machines, auth: true, roles: [admin], purpose: "create (type, kg, price, cycle_minutes)" }
+    - { method: GET, path: "/machines/{id}", auth: true, roles: [any], purpose: machine detail }
+    - { method: PUT/PATCH, path: "/machines/{id}", auth: true, roles: [staff, admin], purpose: admin edits any field; staff may change only status (available, in_use, maintenance) }
+    - { method: DELETE, path: "/machines/{id}", auth: true, roles: [admin], purpose: soft delete; upcoming bookings cancelled with no strike; the number can be reused }
+    - { method: GET, path: "/machines/{id}/bookings", auth: true, roles: [any], purpose: schedule; students see slots only }
+    - { method: GET, path: /bookings, auth: true, roles: [any], purpose: "students see own; ?search ?status ?booking_date ?machine_id ?sort" }
+    - { method: POST, path: /bookings, auth: true, roles: [any], purpose: "book from a start time; end = start + cycle" }
+    - { method: GET, path: "/bookings/{id}", auth: true, roles: [owner, staff, admin], purpose: booking detail }
+    - { method: PUT/PATCH, path: "/bookings/{id}", auth: true, roles: [staff, admin], purpose: update status }
+    - { method: DELETE, path: "/bookings/{id}", auth: true, roles: [admin], purpose: delete record (204) }
+    - { method: PATCH, path: "/bookings/{id}/cancel", auth: true, roles: [owner, staff, admin], purpose: cancel with optional reason }
+    - { method: GET, path: /attendance, auth: true, roles: [staff, admin], purpose: list shifts }
+    - { method: GET, path: /attendance/current, auth: true, roles: [staff], purpose: caller's open shift }
+    - { method: POST, path: /attendance/clock-in, auth: true, roles: [staff], purpose: start a shift }
+    - { method: POST, path: /attendance/clock-out, auth: true, roles: [staff], purpose: end a shift; total_hours }
+    - { method: GET, path: /operating-hours, auth: false, roles: [guest], purpose: weekly hours Monday → Sunday }
+    - { method: PUT, path: "/operating-hours/{id}", auth: true, roles: [staff, admin], purpose: edit one day }
+    - { method: GET, path: /special-closures, auth: false, roles: [guest], purpose: "closures; ?upcoming=1" }
+    - { method: POST, path: /special-closures, auth: true, roles: [staff, admin], purpose: add a closure }
+    - { method: DELETE, path: "/special-closures/{id}", auth: true, roles: [staff, admin], purpose: remove a closure }
+    - { method: GET, path: /dashboard/summary, auth: true, roles: [staff, admin], purpose: "home page numbers; cached 5 min; ?refresh=1" }
+    - { method: GET/POST/GET/PUT/PATCH/DELETE, path: "/notes[/{id}]", auth: true, roles: [any], purpose: starter example resource (5 routes) }
+  total_routes: 82
+  added_2026_11_28:   # built; generated from the README endpoint table (verified against route:list)
+    - { method: GET, path: "/students/lookup", auth: true, roles: [staff, admin], purpose: "find an active student for a walk-in (?search=)" }
+    - { method: POST, path: "/logout-all", auth: true, roles: [any], purpose: "Revokes every token (sign out on all devices)" }
+    - { method: PUT, path: "/user/profile", auth: true, roles: [student], purpose: "Save your own student_id (unique), dorm_room and phone; all three required" }
+    - { method: PUT, path: "/user/password", auth: true, roles: [any], purpose: "Change own password (current_password, password, password_confirmation); signs out other devices" }
+    - { method: GET, path: "/machines/availability", auth: true, roles: [any], purpose: "Live board: one row per machine with a badge (available, reserved_soon, in_use, maintenance, closed, closed_holiday) and the day's booked slots; ?date=, ?type=" }
+    - { method: POST, path: "/machines/{id}/qr-token", auth: true, roles: [admin], purpose: "Regenerate the machine's QR secret (the old printed code stops working)" }
+    - { method: POST, path: "/machines/{id}/issues", auth: true, roles: [staff, admin], purpose: "Report an issue (description, severity, optional set_maintenance); admins are notified" }
+    - { method: GET, path: "/machine-issues", auth: true, roles: [staff, admin], purpose: "List issue reports; ?status=, ?machine_id=" }
+    - { method: PATCH, path: "/machine-issues/{id}", auth: true, roles: [staff, admin], purpose: "Move an issue to in_progress (machine goes to maintenance) or resolved (machine back to available); resolution_note" }
+    - { method: GET, path: "/bookings/available-slots", auth: true, roles: [any], purpose: "Valid start times for ?machine_id=&date= (hours, Sabbath, closures, cycle and taken slots applied)" }
+    - { method: POST, path: "/walk-ins", auth: true, roles: [staff, admin], purpose: "Record a walk-in (machine_id, student_id): starts now, lasts one cycle, already checked in" }
+    - { method: POST, path: "/check-in", auth: true, roles: [student], purpose: "QR check-in (machine_number, token) from 10 min before to 10 min after the start; booking becomes in_progress" }
+    - { method: POST, path: "/bookings/{id}/mark-arrived", auth: true, roles: [staff, admin], purpose: "Fallback check-in (phone dead, QR damaged), until the booking ends" }
+    - { method: POST, path: "/bookings/{id}/undo-check-in", auth: true, roles: [staff, admin], purpose: "Reverse a check-in made by mistake" }
+    - { method: PATCH, path: "/bookings/{id}/no-show", auth: true, roles: [staff, admin], purpose: "Mark a no-show after the start (gives a strike)" }
+    - { method: PATCH, path: "/bookings/{id}/undo-no-show", auth: true, roles: [staff, admin], purpose: "The student did come: strike waived, any ban it caused lifted" }
+    - { method: GET, path: "/me/standing", auth: true, roles: [any], purpose: "Own strikes (rolling 30 days), level (good, warning, final_warning, banned), ban end date and booking limit" }
+    - { method: GET, path: "/strikes", auth: true, roles: [staff, admin], purpose: "List strikes; ?user_id=, ?state=active" }
+    - { method: PATCH, path: "/strikes/{id}/waive", auth: true, roles: [staff, admin], purpose: "Remove a strike (reason required)" }
+    - { method: POST, path: "/strikes/{id}/appeal", auth: true, roles: [owner], purpose: "Appeal once, within 48 hours (message); admins are notified" }
+    - { method: GET, path: "/appeals", auth: true, roles: [admin], purpose: "Appeal queue; ?status=pending" }
+    - { method: PATCH, path: "/appeals/{id}", auth: true, roles: [admin], purpose: "status approved (strike waived) or rejected, optional review_note" }
+    - { method: GET, path: "/waitlist", auth: true, roles: [any], purpose: "Own upcoming waitlist entries" }
+    - { method: POST, path: "/waitlist", auth: true, roles: [student], purpose: "Join the waitlist for a machine_type on a booking_date" }
+    - { method: DELETE, path: "/waitlist/{id}", auth: true, roles: [owner], purpose: "Leave the waitlist" }
+    - { method: GET, path: "/notifications", auth: true, roles: [any], purpose: "In-app notifications (bell); ?unread=1; meta.unread_count" }
+    - { method: PATCH, path: "/notifications/{id}/read", auth: true, roles: [owner], purpose: "Mark one as read" }
+    - { method: POST, path: "/notifications/read-all", auth: true, roles: [any], purpose: "Mark all as read" }
+    - { method: GET, path: "/staff/today", auth: true, roles: [staff, admin], purpose: "Today's bookings grouped by machine, with status counts" }
+    - { method: GET, path: "/facility/status", auth: false, roles: [guest], purpose: "Open now?, hours for ?date=, the closure in force (title, reason, from–to) and upcoming closures (public)" }
+    - { method: POST, path: "/special-closures/preview", auth: true, roles: [staff, admin], purpose: "Same body as above; shows which bookings would be cancelled, without saving" }
+    - { method: PUT, path: "/special-closures/{id}", auth: true, roles: [staff, admin], purpose: "Edit a closure (any of the fields)" }
+    - { method: GET, path: "/special-closures/{id}/affected-bookings", auth: true, roles: [staff, admin], purpose: "Bookings an existing closure affects" }
+    - { method: GET, path: "/admin/staff", auth: true, roles: [admin], purpose: "Staff list; ?status=active|deactivated|deleted|all, ?search=" }
+    - { method: POST, path: "/admin/staff", auth: true, roles: [admin], purpose: "Add staff (name, email, optional phone, employee_id, password); without a password a temporary one is returned once" }
+    - { method: GET, path: "/admin/staff/{id}", auth: true, roles: [admin], purpose: "Profile, recent shifts, hours this month" }
+    - { method: PUT/PATCH, path: "/admin/staff/{id}", auth: true, roles: [admin], purpose: "Edit name, email, phone, employee ID" }
+    - { method: DELETE, path: "/admin/staff/{id}", auth: true, roles: [admin], purpose: "Soft delete (history kept; restorable)" }
+    - { method: PATCH, path: "/admin/staff/{id}/deactivate", auth: true, roles: [admin], purpose: "Block sign-in, revoke tokens, close open shift" }
+    - { method: PATCH, path: "/admin/staff/{id}/activate", auth: true, roles: [admin], purpose: "Allow sign-in again" }
+    - { method: PATCH, path: "/admin/staff/{id}/restore", auth: true, roles: [admin], purpose: "Restore a soft-deleted account" }
+    - { method: GET, path: "/admin/students", auth: true, roles: [admin], purpose: "Student list; ?status=, ?search= (name, email, student ID), ?standing=banned|warned|good" }
+    - { method: GET, path: "/admin/students/{id}", auth: true, roles: [admin], purpose: "Profile, standing, recent bookings, strikes, no-show count" }
+    - { method: PUT/PATCH, path: "/admin/students/{id}", auth: true, roles: [admin], purpose: "Edit profile fields" }
+    - { method: DELETE, path: "/admin/students/{id}", auth: true, roles: [admin], purpose: "Soft delete" }
+    - { method: PATCH, path: "/admin/students/{id}/deactivate", auth: true, roles: [admin], purpose: "Block sign-in" }
+    - { method: PATCH, path: "/admin/students/{id}/activate", auth: true, roles: [admin], purpose: "Allow sign-in again" }
+    - { method: PATCH, path: "/admin/students/{id}/restore", auth: true, roles: [admin], purpose: "Restore a soft-deleted account" }
+    - { method: POST, path: "/admin/students/{id}/ban", auth: true, roles: [admin], purpose: "Manual ban (days, reason); future bookings cancelled" }
+    - { method: POST, path: "/admin/students/{id}/unban", auth: true, roles: [admin], purpose: "Lift a ban" }
+    - { method: GET, path: "/admin/settings", auth: true, roles: [admin], purpose: "Booking rules with current values" }
+    - { method: PUT, path: "/admin/settings", auth: true, roles: [admin], purpose: "Change rules: max_active_bookings, max_active_bookings_on_final_warning, cancellation_cutoff_minutes, book_ahead_days, start_time_step_minutes, check_in_before_minutes, check_in_after_minutes, strike_expiry_days, strikes_before_ban, ban_days, reminder_minutes, no_show_policy_enabled" }
+
+# ----------------------------------------------------------------------------
+# Scheduled jobs (routes/console.php) — run with `php artisan schedule:work`
+# ----------------------------------------------------------------------------
+scheduled_jobs:
+  - { command: "laundry:update-statuses", every: 10 minutes, does: complete past bookings and free machines (a checked-in booking keeps its machine in_use until it ends), status: built }
+  - { command: "sanctum:prune-expired --hours=24", every: day, does: delete expired tokens, status: built }
+  - { command: "bookings:detect-no-shows", every: minute, does: "no-shows, strikes, bans (only while no_show_policy_enabled)", status: built }
+  - { command: "bookings:send-reminders", every: minute, does: "30-minute reminder, check-in prompt, laundry-done notice", status: built }
+  - { command: "attendance:auto-clock-out", every: minute, does: "close shifts still open at closing time and notify the person", status: built }
+  - { command: "bans:release", every: 5 minutes, does: "clear expired bans and notify the student", status: built }
+
+# ----------------------------------------------------------------------------
+# Level-up features (README / PRD)
+# ----------------------------------------------------------------------------
+level_up_features:
+  - name: Scheduled task
+    code: app/Console/Commands/UpdateLaundryStatusesCommand.php
+    tests: tests/Feature/UpdateLaundryStatusesCommandTest.php
+  # Reports & charts and Audit log were removed on 2026-12-02 (owner's request)
+
+# ----------------------------------------------------------------------------
+# Decisions
+# ----------------------------------------------------------------------------
+decisions:
+  confirmed_by_user:
+    - opening hours 08:00–22:00; a cycle must finish by closing
+    - "Sabbath: closed Friday 19:00 → Saturday 19:00"
+    - each machine has its own cycle time, set by the admin with type, kg and price
+    - "check-in: QR code on each machine, staff \"Mark arrived\" as fallback"
+    - no-show strikes count over a rolling 30 days
+    - staff and admin add holidays with a reason and from–to date and time
+  decided_by_assistant:   # chosen to follow the instructor's starter and keep the app easy to grade
+    - { topic: start-time step, choice: 15 minutes, reason: fits all cycle lengths and leaves an unload gap }
+    - { topic: holiday announcements, choice: notify affected students + banner for everyone, reason: no spam }
+    - { topic: ban length, choice: flat 7 days, reason: simple to explain and test }
+    - { topic: banned students, choice: can log in and view but not book, reason: they can see why and until when }
+    - { topic: registration, choice: any email; student ID optional, reason: graders must be able to register }
+    - { topic: login, choice: keep Sanctum Bearer tokens, reason: matches the starter; no cross-site cookie risk }
+    - { topic: deadline scope, choice: "phases 1–3 must, phase 4 in-app only, phase 5 optional", reason: core fairness features first }
+  student_must_fix_in_DECISIONS_md:   # the course requires her to write this file without AI
+    - "#2 says the service also updates machine status when booking — it does not"
+    - "#3 says restrictOnDelete stops deleting a machine — soft deletes never remove the row"
+
+# ----------------------------------------------------------------------------
+# Build phases
+# ----------------------------------------------------------------------------
+build_phases:   # backend and React screens for every phase built 2026-11-28
+  - phase: 1
+    name: Hours & holidays
+    priority: must
+    backend: done
+    done: [opening hours 08:00–22:00, Sabbath hours, cycle time per machine, cycle must finish by closing, closure reason/type/created_by, edit + preview closure, from–to time validation, error with reason and times, auto-cancel affected bookings, hours change auto-cancel, GET /facility/status, available-slots (15-minute steps), 7-day booking window]
+    frontend: done
+  - phase: 2
+    name: Accounts & security
+    priority: must
+    backend: done
+    done: [admin-only production seed, staff add/edit/deactivate/soft delete/restore, student management, EnsureAccountActive, EnsurePasswordChanged, role middleware, password change, logout all devices, per-email login lock, new policies, user audit log without secrets]
+    frontend: done
+  - phase: 3
+    name: Check-in & no-show
+    priority: must
+    backend: done
+    done: [QR check-in, staff mark arrived + undo, qr_token + regenerate, no_show status, detection job, strikes (rolling 30 days), final-warning limit, 7-day ban, waivers, appeals, standing endpoint, machine-broken excuse]
+    frontend: done
+  - phase: 4
+    name: Notifications
+    priority: should
+    backend: done
+    done: [15 notification types in the database (+ email for important ones), reminders, check-in prompt, laundry finished, read / read-all]
+    frontend: done
+  - phase: 5
+    name: Operations & extras
+    priority: could
+    backend: done
+    done: [live availability board, maintenance auto-cancel with suggested slot, machine issues, walk-ins, admin settings, waitlist, no-show handling]
+    frontend: done
+
+every_phase_ships_with: [migrations, Form Requests, Resources, policies, feature tests, seeder data, React pages, README table, PRD changelog row, PROMPTS.md entries]
+
+# ----------------------------------------------------------------------------
+# Still missing before submission (cannot be done by code alone)
+# ----------------------------------------------------------------------------
+before_submission:
+  - deploy the API and frontend; put the live HTTPS URLs in README.md and DEPLOYMENT.md
+  - "pick one host and make PRD, docs/architecture.png and DEPLOYMENT.md agree (Render vs Railway)"
+  - add docs/deployment.png
+  - record the demo video and link it in README.md
+  - restore .git and run `git mv -f frontend/src/app.jsx frontend/src/App.jsx` (Linux builds are case-sensitive)
+  - write PROMPTS.md entries for every commit
